@@ -26,7 +26,7 @@ use crate::crypto::{
     SignatureScheme, SingleCredential, TEST_PROVIDER, TLS13_TEST_SUITE, tls12, tls12_only,
 };
 use crate::enums::{ApplicationProtocol, CertificateType, ProtocolVersion};
-use crate::error::{Error, PeerIncompatible, PeerMisbehaved};
+use crate::error::{Error, InvalidMessage, PeerIncompatible, PeerMisbehaved};
 use crate::msgs::{
     ClientExtensions, ClientHelloPayload, Codec, Compression, HEADER_SIZE, HandshakeMessagePayload,
     HandshakePayload, KeyShareEntry, Message, MessagePayload, PresharedKeyBinder,
@@ -640,8 +640,7 @@ fn resume_with_early_data(index: usize) -> (Option<u16>, bool) {
 fn test_server_requiring_rpk_client_rejects_x509_client() {
     let server_config = server_config_for_rpk(TEST_PROVIDER.clone());
 
-    let mut ch = minimal_client_hello();
-    ch.extensions.client_certificate_types = Some(vec![CertificateType::X509]);
+    let ch = minimal_client_hello();
     let ch = Message {
         version: EncodableVersion::Legacy(ProtocolVersion::TLSv1_3),
         payload: MessagePayload::handshake(HandshakeMessagePayload(HandshakePayload::ClientHello(
@@ -664,8 +663,7 @@ fn test_server_requiring_rpk_client_rejects_x509_client() {
 fn test_rpk_only_server_rejects_x509_only_client() {
     let server_config = server_config_for_rpk(TEST_PROVIDER.clone());
 
-    let mut ch = minimal_client_hello();
-    ch.extensions.server_certificate_types = Some(vec![CertificateType::X509]);
+    let ch = minimal_client_hello();
     let ch = Message {
         version: EncodableVersion::Legacy(ProtocolVersion::TLSv1_3),
         payload: MessagePayload::handshake(HandshakeMessagePayload(HandshakePayload::ClientHello(
@@ -787,6 +785,63 @@ impl ServerCredentialResolver for RecordingResolver {
     fn supported_certificate_types(&self) -> &'static [CertificateType] {
         self.inner.supported_certificate_types()
     }
+}
+
+#[test]
+fn test_server_rejects_x509_only_client_certificate_types() {
+    let mut ch = minimal_client_hello();
+    ch.extensions.client_certificate_types = Some(vec![CertificateType::X509]);
+    assert_eq!(
+        process_client_hello(TEST_PROVIDER.clone(), ch),
+        Err(InvalidMessage::IllegalX509OnlyCertificateTypesExtension.into()),
+    );
+}
+
+#[test]
+fn test_server_rejects_x509_only_server_certificate_types() {
+    let mut ch = minimal_client_hello();
+    ch.extensions.server_certificate_types = Some(vec![CertificateType::X509]);
+    assert_eq!(
+        process_client_hello(TEST_PROVIDER.clone(), ch),
+        Err(InvalidMessage::IllegalX509OnlyCertificateTypesExtension.into()),
+    );
+}
+
+#[test]
+fn test_tls12_server_rejects_x509_only_server_certificate_types() {
+    let mut ch = minimal_client_hello();
+    ch.extensions.server_certificate_types = Some(vec![CertificateType::X509]);
+    assert_eq!(
+        process_client_hello(tls12_only(TEST_PROVIDER.clone()), ch),
+        Err(InvalidMessage::IllegalX509OnlyCertificateTypesExtension.into()),
+    );
+}
+
+#[test]
+fn test_server_accepts_x509_among_other_certificate_types() {
+    let mut ch = minimal_client_hello();
+    ch.extensions.server_certificate_types =
+        Some(vec![CertificateType::X509, CertificateType::RawPublicKey]);
+    ch.extensions.client_certificate_types =
+        Some(vec![CertificateType::X509, CertificateType::RawPublicKey]);
+    assert_eq!(process_client_hello(TEST_PROVIDER.clone(), ch), Ok(()));
+}
+
+fn process_client_hello(provider: CryptoProvider, ch: ClientHelloPayload) -> Result<(), Error> {
+    let config = server_config_for_rpk(provider);
+    let ch = Message {
+        version: EncodableVersion::Legacy(ProtocolVersion::TLSv1_3),
+        payload: MessagePayload::handshake(HandshakeMessagePayload(HandshakePayload::ClientHello(
+            ch,
+        ))),
+    };
+
+    let mut conn = Connection::new(Arc::new(config)).unwrap();
+    let mut input = VecInput::default();
+    input
+        .read(&mut ch.into_wire_bytes().as_slice())
+        .unwrap();
+    process(&mut input, &mut conn)
 }
 
 fn server_config_for_rpk(provider: CryptoProvider) -> ServerConfig {
