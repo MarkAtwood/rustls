@@ -219,7 +219,9 @@ pub trait ClientVerifier: Debug + Send + Sync {
     /// This should be in priority order, with the most preferred first.
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme>;
 
-    /// Returns which [`CertificateType`]s this verifier supports.
+    /// Returns which [`CertificateType`]s this verifier supports, in order of preference.
+    ///
+    /// The first of these that the client also offers is negotiated.
     ///
     /// Returning an empty slice will result in an error. The default implementation signals
     /// support for X.509 certificates. Implementations should return the same value every time.

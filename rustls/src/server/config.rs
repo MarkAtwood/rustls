@@ -454,7 +454,9 @@ pub trait ServerCredentialResolver: Debug + Send + Sync {
     /// [`PeerIncompatible::NoServerNameProvided`]: crate::error::PeerIncompatible::NoServerNameProvided
     fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error>;
 
-    /// Returns which [`CertificateType`]s this resolver supports.
+    /// Returns which [`CertificateType`]s this resolver supports, in order of preference.
+    ///
+    /// The first of these that the client also offers is negotiated.
     ///
     /// Returning an empty slice will result in an error. The default implementation signals
     /// support for X.509 certificates. Implementations should return the same value every time.

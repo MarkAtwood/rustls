@@ -407,7 +407,7 @@ struct CommonResponse {
     transport_parameters: Option<Payload<'static>>,
 }
 
-fn select_cert_type(
+pub(super) fn select_cert_type(
     client: Option<&[CertificateType]>,
     server: &[CertificateType],
 ) -> Result<CertificateType, Error> {
@@ -437,13 +437,11 @@ fn select_cert_type(
         }
     };
 
-    for &ct in client {
-        if server.contains(&ct) {
-            return Ok(ct);
-        }
-    }
-
-    Err(PeerIncompatible::IncorrectCertificateTypeExtension.into())
+    server
+        .iter()
+        .copied()
+        .find(|ct| client.contains(ct))
+        .ok_or_else(|| PeerIncompatible::IncorrectCertificateTypeExtension.into())
 }
 
 pub(super) struct CertificateTypes {

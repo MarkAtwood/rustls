@@ -6,7 +6,7 @@ use std::{error, vec};
 
 use pki_types::UnixTime;
 
-use super::hs::ClientHelloInput;
+use super::hs::{ClientHelloInput, select_cert_type};
 use super::{
     CommonServerSessionValue, CredentialRequest, ServerConfig, ServerCredentialResolver,
     ServerSessionKey, ServerSessionValue, Tls13ServerSessionValue,
@@ -814,6 +814,38 @@ fn test_tls12_server_rejects_x509_only_server_certificate_types() {
     assert_eq!(
         process_client_hello(tls12_only(TEST_PROVIDER.clone()), ch),
         Err(InvalidMessage::IllegalX509OnlyCertificateTypesExtension.into()),
+    );
+}
+
+#[test]
+fn test_select_cert_type_prefers_server_order() {
+    assert_eq!(
+        select_cert_type(
+            Some(&[CertificateType::X509, CertificateType::RawPublicKey]),
+            &[CertificateType::RawPublicKey, CertificateType::X509]
+        ),
+        Ok(CertificateType::RawPublicKey),
+    );
+    assert_eq!(
+        select_cert_type(
+            Some(&[CertificateType::RawPublicKey, CertificateType::X509]),
+            &[CertificateType::X509, CertificateType::RawPublicKey]
+        ),
+        Ok(CertificateType::X509),
+    );
+    assert_eq!(
+        select_cert_type(
+            Some(&[CertificateType::RawPublicKey]),
+            &[CertificateType::X509, CertificateType::RawPublicKey]
+        ),
+        Ok(CertificateType::RawPublicKey),
+    );
+    assert_eq!(
+        select_cert_type(
+            Some(&[CertificateType::RawPublicKey]),
+            &[CertificateType::X509]
+        ),
+        Err(PeerIncompatible::IncorrectCertificateTypeExtension.into()),
     );
 }
 
