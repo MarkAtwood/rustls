@@ -12,7 +12,7 @@ use rustls::server::{
 use rustls::{DistinguishedName, Error, ServerConfig};
 
 use super::opts::Options;
-use super::{CredentialChoice, KeyLogMemo, LoadedCredential, load_root_certs};
+use super::{CredentialChoice, KeyLogMemo, LoadedCredential, certificate_types, load_root_certs};
 use crate::compress::{CompressionAlgs, ExpandingAlgorithm, RandomAlgorithm, ShrinkingAlgorithm};
 
 pub(crate) fn config(
@@ -50,6 +50,7 @@ pub(crate) fn config(
         .map(|cred| LoadedCredential::new(cred, &provider))
         .collect::<Vec<_>>();
     let cert_resolver = MultipleServerCredentialResolver {
+        types: certificate_types(additional.iter().chain(default.iter())),
         additional,
         default,
         choice: choice.clone(),
@@ -203,11 +204,13 @@ impl ClientVerifier for DummyClientAuth {
 struct MultipleServerCredentialResolver {
     additional: Vec<LoadedCredential>,
     default: Option<LoadedCredential>,
+    types: &'static [CertificateType],
     choice: Arc<CredentialChoice>,
 }
 
 impl server::ServerCredentialResolver for MultipleServerCredentialResolver {
     fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let negotiated_type = request.negotiated_type();
         let client_hello = request.client_hello();
         let sig_schemes = client_hello.signature_schemes();
         let hints = client_hello
@@ -223,9 +226,10 @@ impl server::ServerCredentialResolver for MultipleServerCredentialResolver {
                 self.default
                     .iter()
                     .map(|cert| (-1, cert)),
-            );
+            )
+            .filter(|(_, cert)| cert.cert_type() == negotiated_type);
 
-        for (index, cert) in candidates {
+        for (index, cert) in candidates.clone() {
             // if the client sends any issuer hints, respect them
             if cert.must_match_issuer && !cert.any_issuer_matches_hints(hints) {
                 continue;
@@ -237,15 +241,19 @@ impl server::ServerCredentialResolver for MultipleServerCredentialResolver {
             }
         }
 
-        let all_must_match_issuer = self
-            .additional
-            .iter()
-            .chain(self.default.iter())
-            .all(|item| item.must_match_issuer);
-
-        match all_must_match_issuer {
+        match candidates
+            .clone()
+            .all(|(_, cert)| cert.must_match_issuer)
+        {
             true => Err(Error::NoSuitableCertificate),
             false => Err(PeerIncompatible::NoSignatureSchemesInCommon.into()),
+        }
+    }
+
+    fn supported_certificate_types(&self) -> &'static [CertificateType] {
+        match self.types {
+            [] => &[CertificateType::X509],
+            types => types,
         }
     }
 }
