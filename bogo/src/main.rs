@@ -906,6 +906,9 @@ fn handle_err(opts: &Options, err: Error) -> ! {
         Error::PeerIncompatible(PeerIncompatible::ClientCertificateTypeExtensionRequired) => {
             quit(":UNKNOWN_CERTIFICATE_TYPE:")
         }
+        Error::PeerIncompatible(PeerIncompatible::IncorrectCertificateTypeExtension) => {
+            quit(":UNSUPPORTED_CERTIFICATE:")
+        }
         Error::PeerIncompatible(_) => quit(":INCOMPATIBLE:"),
         Error::PeerMisbehaved(
             PeerMisbehaved::MissingPskExtensionInSecondClientHello
