@@ -1333,6 +1333,7 @@ impl From<PeerMisbehaved> for AlertDescription {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PeerIncompatible {
+    ClientCertificateTypeExtensionRequired,
     EcPointsExtensionRequired,
     ExtendedMainSecretExtensionRequired,
     IncorrectCertificateTypeExtension,
