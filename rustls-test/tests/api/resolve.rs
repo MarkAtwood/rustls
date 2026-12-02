@@ -11,7 +11,7 @@ use rustls::client::{ClientCredentialResolver, CredentialRequest};
 use rustls::crypto::{CipherSuite, Credentials, Identity, SelectedCredential, SignatureScheme};
 use rustls::enums::{ApplicationProtocol, CertificateType, ProtocolVersion};
 use rustls::error::{CertificateError, Error, PeerMisbehaved};
-use rustls::server::{ClientHello, ServerCredentialResolver, ServerNameResolver};
+use rustls::server::{self, ServerCredentialResolver, ServerNameResolver};
 use rustls::{
     ClientConfig, Connection, DistinguishedName, ServerConfig, SupportedCipherSuite, VecInput,
 };
@@ -255,7 +255,11 @@ fn client_with_sni_disabled_does_not_send_sni() {
 struct ServerCheckNoSni {}
 
 impl ServerCredentialResolver for ServerCheckNoSni {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(
+        &self,
+        request: &server::CredentialRequest<'_>,
+    ) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         // We expect the client to not send SNI.
         assert!(client_hello.server_name().is_none());
         Err(Error::NoSuitableCertificate)

@@ -20,7 +20,7 @@ use rustls::enums::{CertificateType, ProtocolVersion};
 use rustls::error::{
     AlertDescription, CertificateError, Error, ExtendedKeyPurpose, InvalidMessage, PeerIncompatible,
 };
-use rustls::server::{ClientHello, ParsedCertificate, ServerCredentialResolver};
+use rustls::server::{CredentialRequest, ParsedCertificate, ServerCredentialResolver};
 use rustls::{
     ClientConfig, Connection, DistinguishedName, RootCertStore, ServerConfig, ServerSide,
     SliceInput, Tcp, VerifyPeerIdentity,
@@ -815,7 +815,8 @@ fn client_check_server_valid_purpose() {
 struct ResolvesCertChainByCaName(Vec<(DistinguishedName, Credentials)>);
 
 impl ServerCredentialResolver for ResolvesCertChainByCaName {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         let Some(cas_extension) = client_hello.certificate_authorities() else {
             println!(
                 "ResolvesCertChainByCaName: no CAs extension in ClientHello, returning default cert"

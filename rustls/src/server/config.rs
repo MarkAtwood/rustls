@@ -433,6 +433,8 @@ pub trait StoresServerSessions: Debug + Send + Sync {
 pub trait ServerCredentialResolver: Debug + Send + Sync {
     /// Choose a certificate chain and matching key given simplified ClientHello information.
     ///
+    /// The returned identity must be of the type given by [`CredentialRequest::negotiated_type()`].
+    ///
     /// The `SelectedCredential` returned from this method contains an identity and a
     /// one-time-use [`Signer`] wrapping the private key. This is usually obtained via a
     /// [`Credentials`], on which an implementation can call [`Credentials::signer()`].
@@ -450,7 +452,7 @@ pub trait ServerCredentialResolver: Debug + Send + Sync {
     /// [`Signer`]: crate::crypto::Signer
     /// [`PeerIncompatible::NoSignatureSchemesInCommon`]: crate::error::PeerIncompatible::NoSignatureSchemesInCommon
     /// [`PeerIncompatible::NoServerNameProvided`]: crate::error::PeerIncompatible::NoServerNameProvided
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error>;
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error>;
 
     /// Returns which [`CertificateType`]s this resolver supports.
     ///
@@ -460,6 +462,39 @@ pub trait ServerCredentialResolver: Debug + Send + Sync {
     /// See [RFC 7250](https://www.rfc-editor.org/info/rfc7250) for more information.
     fn supported_certificate_types(&self) -> &'static [CertificateType] {
         &[CertificateType::X509]
+    }
+}
+
+/// Context from the client to inform server credential selection.
+#[derive(Debug)]
+pub struct CredentialRequest<'a> {
+    pub(super) client_hello: ClientHello<'a>,
+    pub(super) negotiated_type: CertificateType,
+}
+
+impl<'a> CredentialRequest<'a> {
+    #[cfg(test)]
+    pub(super) fn empty() -> Self {
+        Self {
+            client_hello: ClientHello::empty(),
+            negotiated_type: CertificateType::X509,
+        }
+    }
+
+    /// The received ClientHello.
+    pub fn client_hello(&self) -> &ClientHello<'a> {
+        &self.client_hello
+    }
+
+    /// The negotiated certificate type.
+    ///
+    /// rustls chooses this from [`ClientHello::server_cert_types()`] and
+    /// [`ServerCredentialResolver::supported_certificate_types()`]. If the client does not
+    /// support [RFC 7250], or TLS 1.2 is in use, this will be [`CertificateType::X509`].
+    ///
+    /// [RFC 7250]: https://www.rfc-editor.org/info/rfc7250
+    pub fn negotiated_type(&self) -> CertificateType {
+        self.negotiated_type
     }
 }
 

@@ -9,7 +9,7 @@ use rustls::enums::ApplicationProtocol;
 use rustls::error::PeerIncompatible;
 use rustls::server::danger::{ClientIdentity, ClientVerifier, SignatureVerificationInput};
 use rustls::server::{
-    self, ClientHello, PreferClientOrder, PreferServerOrder, ServerSessionKey, Tls13Tickets,
+    self, CredentialRequest, PreferClientOrder, PreferServerOrder, ServerSessionKey, Tls13Tickets,
     WebPkiClientVerifier,
 };
 use rustls::{DistinguishedName, Error, ServerConfig};
@@ -187,7 +187,8 @@ struct FixedSignatureSchemeServerCertResolver {
 }
 
 impl server::ServerCredentialResolver for FixedSignatureSchemeServerCertResolver {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         if !client_hello
             .signature_schemes()
             .contains(&self.scheme)

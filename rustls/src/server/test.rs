@@ -8,8 +8,8 @@ use pki_types::UnixTime;
 
 use super::hs::ClientHelloInput;
 use super::{
-    CommonServerSessionValue, ServerConfig, ServerSessionKey, ServerSessionValue,
-    Tls13ServerSessionValue,
+    CommonServerSessionValue, CredentialRequest, ServerConfig, ServerCredentialResolver,
+    ServerSessionKey, ServerSessionValue, Tls13ServerSessionValue,
 };
 use crate::conn::{Input, VecInput};
 use crate::crypto::cipher::{EncodableVersion, FakeAead};
@@ -22,8 +22,8 @@ use crate::crypto::test_provider::{
     HMAC_SHA256, KEY_EXCHANGE_GROUP, SHA256, TLS_TEST_SUITE, TLS13_TEST_SUITE_ALT,
 };
 use crate::crypto::{
-    CertificateIdentity, CipherSuite, Credentials, CryptoProvider, Identity, SignatureScheme,
-    SingleCredential, TEST_PROVIDER, TLS13_TEST_SUITE, tls12, tls12_only,
+    CertificateIdentity, CipherSuite, Credentials, CryptoProvider, Identity, SelectedCredential,
+    SignatureScheme, SingleCredential, TEST_PROVIDER, TLS13_TEST_SUITE, tls12, tls12_only,
 };
 use crate::enums::{ApplicationProtocol, CertificateType, ProtocolVersion};
 use crate::error::{Error, PeerIncompatible, PeerMisbehaved};
@@ -683,6 +683,110 @@ fn test_rpk_only_server_rejects_x509_only_client() {
         process(&mut input, &mut conn).unwrap_err(),
         PeerIncompatible::IncorrectCertificateTypeExtension.into(),
     );
+}
+
+#[test]
+fn test_resolver_sees_negotiated_rpk_server_cert_type() {
+    assert_eq!(
+        negotiated_type_seen(
+            TEST_PROVIDER.clone(),
+            Some(vec![CertificateType::X509, CertificateType::RawPublicKey]),
+        ),
+        CertificateType::RawPublicKey,
+    );
+}
+
+#[test]
+fn test_resolver_sees_default_server_cert_type_without_extension() {
+    let resolver = Arc::new(RecordingResolver::new(Credentials::new_unchecked(
+        server_identity(),
+        TEST_PROVIDER
+            .key_provider
+            .load_private_key(server_key())
+            .unwrap(),
+    )));
+    assert_eq!(
+        resolver_seen_negotiated_type(TEST_PROVIDER.clone(), resolver, None),
+        CertificateType::X509,
+    );
+}
+
+#[test]
+fn test_resolver_sees_x509_server_cert_type_in_tls12() {
+    assert_eq!(
+        negotiated_type_seen(
+            tls12_only(TEST_PROVIDER.clone()),
+            Some(vec![CertificateType::RawPublicKey]),
+        ),
+        CertificateType::X509,
+    );
+}
+
+fn negotiated_type_seen(
+    provider: CryptoProvider,
+    offered: Option<Vec<CertificateType>>,
+) -> CertificateType {
+    let resolver = Arc::new(RecordingResolver::new(server_credentials(&provider)));
+    resolver_seen_negotiated_type(provider, resolver, offered)
+}
+
+fn resolver_seen_negotiated_type(
+    provider: CryptoProvider,
+    resolver: Arc<RecordingResolver>,
+    offered: Option<Vec<CertificateType>>,
+) -> CertificateType {
+    let config = ServerConfig::builder(Arc::new(provider))
+        .with_no_client_auth()
+        .with_server_credential_resolver(resolver.clone())
+        .unwrap();
+
+    let mut ch = minimal_client_hello();
+    ch.extensions.server_certificate_types = offered;
+    let ch = Message {
+        version: EncodableVersion::Legacy(ProtocolVersion::TLSv1_3),
+        payload: MessagePayload::handshake(HandshakeMessagePayload(HandshakePayload::ClientHello(
+            ch,
+        ))),
+    };
+
+    let mut conn = Connection::new(Arc::new(config)).unwrap();
+    let mut input = VecInput::default();
+    input
+        .read(&mut ch.into_wire_bytes().as_slice())
+        .unwrap();
+    let _ = process(&mut input, &mut conn);
+
+    resolver
+        .seen
+        .lock()
+        .unwrap()
+        .expect("resolver not called")
+}
+
+#[derive(Debug)]
+struct RecordingResolver {
+    inner: SingleCredential,
+    seen: std::sync::Mutex<Option<CertificateType>>,
+}
+
+impl RecordingResolver {
+    fn new(credentials: Credentials) -> Self {
+        Self {
+            inner: SingleCredential::from(credentials),
+            seen: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl ServerCredentialResolver for RecordingResolver {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        *self.seen.lock().unwrap() = Some(request.negotiated_type());
+        self.inner.resolve(request)
+    }
+
+    fn supported_certificate_types(&self) -> &'static [CertificateType] {
+        self.inner.supported_certificate_types()
+    }
 }
 
 fn server_config_for_rpk(provider: CryptoProvider) -> ServerConfig {

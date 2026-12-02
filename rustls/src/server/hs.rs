@@ -7,7 +7,7 @@ use core::fmt;
 use pki_types::DnsName;
 
 use super::config::{CipherSuiteSelector, OfferedKxGroup, VersionSuiteSelector};
-use super::{ClientHello, ServerConfig};
+use super::{ClientHello, CredentialRequest, ServerConfig};
 use crate::SupportedCipherSuite;
 use crate::common_state::{Event, Output, OutputEvent, Protocol};
 use crate::conn::{ConnectionRandoms, Input, State, VerifySidePeerIdentity};
@@ -220,6 +220,7 @@ impl Tls13Extensions {
         extra_exts: ServerExtensionsInput,
         output: &mut dyn Output<'_>,
         config: &ServerConfig,
+        expected_server_type: CertificateType,
     ) -> Result<Self, Error> {
         let common = CommonExtensions::new(hello, extra_exts, config)?;
 
@@ -229,15 +230,6 @@ impl Tls13Extensions {
                 .as_deref(),
             config
                 .verifier
-                .supported_certificate_types(),
-        )?;
-
-        let expected_server_type = select_cert_type(
-            hello
-                .server_certificate_types
-                .as_deref(),
-            config
-                .cert_resolver
                 .supported_certificate_types(),
         )?;
 
@@ -556,6 +548,7 @@ pub(crate) struct ExpectClientHello {
     pub(super) sni: Option<DnsName<'static>>,
     pub(super) resumption_data: Vec<u8>,
     pub(super) using_ems: bool,
+    pub(super) server_cert_type: CertificateType,
 }
 
 impl ExpectClientHello {
@@ -580,6 +573,7 @@ impl ExpectClientHello {
             sni: None,
             resumption_data,
             using_ems: false,
+            server_cert_type: CertificateType::X509,
         }
     }
 
@@ -647,16 +641,31 @@ impl ExpectClientHello {
         let mut sig_schemes = input.sig_schemes.to_owned();
         T::filter_signature_schemes(&mut sig_schemes, &input.client_hello.cipher_suites, suites);
 
+        if T::VERSION == ProtocolVersion::TLSv1_3 {
+            self.server_cert_type = select_cert_type(
+                input
+                    .client_hello
+                    .server_certificate_types
+                    .as_deref(),
+                self.config
+                    .cert_resolver
+                    .supported_certificate_types(),
+            )?;
+        }
+
         // Choose a certificate.
         let credentials = self
             .config
             .cert_resolver
-            .resolve(&ClientHello::new(
-                input.client_hello,
-                Some(&sig_schemes),
-                sni.as_ref().map(Cow::Borrowed),
-                Some(T::VERSION),
-            ))?;
+            .resolve(&CredentialRequest {
+                client_hello: ClientHello::new(
+                    input.client_hello,
+                    Some(&sig_schemes),
+                    sni.as_ref().map(Cow::Borrowed),
+                    Some(T::VERSION),
+                ),
+                negotiated_type: self.server_cert_type,
+            })?;
         self.sni = sni;
 
         let (suite, skxg) = self.choose_suite_and_kx_group(

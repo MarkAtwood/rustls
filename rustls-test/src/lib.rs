@@ -26,7 +26,7 @@ use rustls::pki_types::{
 };
 use rustls::server::danger::{ClientIdentity, ClientVerifier, SignatureVerificationInput};
 use rustls::server::{
-    ClientHello, ClientVerifierBuilder, ServerCredentialResolver, WebPkiClientVerifier,
+    ClientVerifierBuilder, CredentialRequest, ServerCredentialResolver, WebPkiClientVerifier,
 };
 use rustls::{
     ClientConfig, ClientSide, ConfigBuilder, Connection, ConnectionTrafficSecrets,
@@ -1665,7 +1665,8 @@ pub struct ServerCheckCertResolve {
 }
 
 impl ServerCredentialResolver for ServerCheckCertResolve {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         if client_hello
             .signature_schemes()
             .is_empty()
@@ -1742,6 +1743,10 @@ impl ServerCredentialResolver for ServerCheckCertResolve {
         }
 
         Err(Error::NoSuitableCertificate)
+    }
+
+    fn supported_certificate_types(&self) -> &'static [CertificateType] {
+        &[CertificateType::X509, CertificateType::RawPublicKey]
     }
 }
 

@@ -10,12 +10,12 @@ use pki_types::{AlgorithmIdentifier, CertificateDer, SubjectPublicKeyInfoDer};
 
 #[cfg(feature = "webpki")]
 use super::CryptoProvider;
-use crate::client::{ClientCredentialResolver, CredentialRequest};
+use crate::client::{self, ClientCredentialResolver};
 use crate::crypto::SignatureScheme;
 use crate::enums::CertificateType;
 use crate::error::{ApiMisuse, Error, InvalidMessage, PeerIncompatible};
 use crate::msgs::{Codec, Reader};
-use crate::server::{ClientHello, ServerCredentialResolver};
+use crate::server::{self, ServerCredentialResolver};
 use crate::sync::Arc;
 pub use crate::verify::VerifiedIdentity;
 #[cfg(feature = "webpki")]
@@ -51,7 +51,7 @@ impl From<Credentials> for SingleCredential {
 }
 
 impl ClientCredentialResolver for SingleCredential {
-    fn resolve(&self, request: &CredentialRequest<'_>) -> Option<SelectedCredential> {
+    fn resolve(&self, request: &client::CredentialRequest<'_>) -> Option<SelectedCredential> {
         match (&*self.credentials.identity, request.negotiated_type()) {
             (Identity::X509(_), CertificateType::X509)
             | (Identity::RawPublicKey(_), CertificateType::RawPublicKey) => self
@@ -71,9 +71,16 @@ impl ClientCredentialResolver for SingleCredential {
 }
 
 impl ServerCredentialResolver for SingleCredential {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(
+        &self,
+        request: &server::CredentialRequest<'_>,
+    ) -> Result<SelectedCredential, Error> {
         self.credentials
-            .signer(client_hello.signature_schemes())
+            .signer(
+                request
+                    .client_hello()
+                    .signature_schemes(),
+            )
             .ok_or(Error::PeerIncompatible(
                 PeerIncompatible::NoSignatureSchemesInCommon,
             ))

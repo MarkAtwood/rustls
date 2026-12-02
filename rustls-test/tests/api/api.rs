@@ -24,7 +24,8 @@ use rustls::error::{
 };
 use rustls::pki_types::EchConfigListBytes;
 use rustls::server::{
-    ClientHello, ParsedCertificate, PreferServerOrder, ServerCredentialResolver, ServerHandshake,
+    CredentialRequest, ParsedCertificate, PreferServerOrder, ServerCredentialResolver,
+    ServerHandshake,
 };
 use rustls::{
     ClientConfig, ClientSide, Connection, HandshakeKind, KeyingMaterialExporter, ServerConfig,
@@ -2229,7 +2230,8 @@ struct ServerCheckSni {
 }
 
 impl ServerCredentialResolver for ServerCheckSni {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         assert_eq!(client_hello.server_name().is_some(), self.expect_sni);
         Err(Error::NoSuitableCertificate)
     }

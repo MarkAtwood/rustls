@@ -161,7 +161,7 @@ mod sni_resolver {
     use crate::crypto::{CertificateIdentity, Credentials, Identity, SelectedCredential};
     use crate::error::{Error, PeerIncompatible};
     use crate::hash_map::HashMap;
-    use crate::server::{self, ClientHello};
+    use crate::server::{self, CredentialRequest};
     use crate::sync::Arc;
     use crate::webpki::{ParsedCertificate, verify_server_name};
 
@@ -210,7 +210,8 @@ mod sni_resolver {
     }
 
     impl server::ServerCredentialResolver for ServerNameResolver {
-        fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+        fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+            let client_hello = request.client_hello();
             let Some(name) = client_hello.server_name() else {
                 return Err(PeerIncompatible::NoServerNameProvided.into());
             };
@@ -238,7 +239,7 @@ mod sni_resolver {
             let rscsni = ServerNameResolver::new();
             assert!(
                 rscsni
-                    .resolve(&ClientHello::empty())
+                    .resolve(&CredentialRequest::empty())
                     .is_err()
             );
         }
@@ -248,11 +249,11 @@ mod sni_resolver {
             let server_name = DnsName::try_from("hello.com")
                 .unwrap()
                 .into_owned();
-            let mut ch = ClientHello::empty();
-            ch.server_name = Some(Cow::Borrowed(&server_name));
+            let mut request = CredentialRequest::empty();
+            request.client_hello.server_name = Some(Cow::Borrowed(&server_name));
 
             let rscsni = ServerNameResolver::new();
-            assert!(rscsni.resolve(&ch).is_err());
+            assert!(rscsni.resolve(&request).is_err());
         }
     }
 }

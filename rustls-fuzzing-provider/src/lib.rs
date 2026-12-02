@@ -23,7 +23,7 @@ use rustls::pki_types::{
     AlgorithmIdentifier, CertificateDer, FipsStatus, InvalidSignature, PrivateKeyDer,
     SignatureVerificationAlgorithm, SubjectPublicKeyInfoDer, alg_id,
 };
-use rustls::server::{ClientHello, ServerCredentialResolver};
+use rustls::server::{CredentialRequest, ServerCredentialResolver};
 use rustls::{ConnectionTrafficSecrets, Error, RootCertStore, Tls12CipherSuite, Tls13CipherSuite};
 
 /// This is a `CryptoProvider` that provides NO SECURITY and is for fuzzing only.
@@ -74,7 +74,8 @@ pub fn server_cert_resolver() -> Arc<dyn ServerCredentialResolver> {
 struct DummyCert(Arc<Credentials>);
 
 impl ServerCredentialResolver for DummyCert {
-    fn resolve(&self, client_hello: &ClientHello<'_>) -> Result<SelectedCredential, Error> {
+    fn resolve(&self, request: &CredentialRequest<'_>) -> Result<SelectedCredential, Error> {
+        let client_hello = request.client_hello();
         self.0
             .signer(client_hello.signature_schemes())
             .ok_or(Error::PeerIncompatible(
